@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="nb">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>bru</title>
-    <meta name="description" content="Send video, bilder og musikk fra telefonen til TV-en." />
+    <meta name="description" content="Send videos, photos and music from your phone to the TV." />
     <style>
       @font-face {
         font-family: 'Manrope';
@@ -59,7 +59,7 @@
         font-weight: 500;
         color: #5b6673;
       }
-      .en {
+      .local {
         margin-top: 8px;
         font-size: 16px;
       }
@@ -79,9 +79,49 @@
       <circle cx="78" cy="61" r="6.5" fill="#F6F5F1" />
     </svg>
     <h1>bru</h1>
-    <p class="lead">Send video, bilder og musikk fra telefonen til TV-en. Kommer snart.</p>
-    <p class="lead en" lang="en">
-      Send videos, photos and music from your phone to the TV. Coming soon.
-    </p>
+    <p class="lead">Send videos, photos and music from your phone to the TV. Coming soon.</p>
+    <p id="local" class="lead local" hidden></p>
+    <script>
+      // Second line in the visitor's own language, from the browser's language settings
+      // (no location lookup, nothing sent anywhere). English visitors see only the line above.
+      (function () {
+        var TEXT = {
+          nb: 'Send video, bilder og musikk fra telefonen til TV\u2011en. Kommer snart.',
+          'zh-Hans': '把手机上的视频、照片和音乐投到电视上。即将推出。',
+          hi: 'अपने फ़ोन से वीडियो, फ़ोटो और संगीत टीवी पर भेजें। जल्द आ रहा है।',
+          es: 'Envía vídeos, fotos y música del teléfono al televisor. Próximamente.',
+          ar: 'أرسل الفيديوهات والصور والموسيقى من هاتفك إلى التلفاز. قريبًا.',
+          fr: 'Envoyez vidéos, photos et musique de votre téléphone vers la télé. Bientôt disponible.',
+          bn: 'ফোন থেকে ভিডিও, ছবি ও গান টিভিতে পাঠান। শীঘ্রই আসছে।',
+          'pt-BR': 'Envie vídeos, fotos e músicas do celular para a TV. Em breve.',
+          ru: 'Отправляйте видео, фото и музыку с телефона на телевизор. Скоро.',
+          id: 'Kirim video, foto, dan musik dari ponsel ke TV. Segera hadir.',
+          ur: 'اپنے فون سے ویڈیوز، تصاویر اور موسیقی ٹی وی پر بھیجیں۔ جلد آ رہا ہے۔',
+          de: 'Videos, Fotos und Musik vom Handy auf den Fernseher schicken. Demnächst verfügbar.',
+          ja: 'スマホの動画・写真・音楽をテレビに送れます。近日公開。',
+          ko: '휴대폰의 동영상, 사진, 음악을 TV로 보내세요. 곧 출시됩니다.',
+          tr: "Telefonunuzdaki video, fotoğraf ve müzikleri TV'ye gönderin. Çok yakında.",
+        };
+        var ALIAS = { no: 'nb', nn: 'nb', zh: 'zh-Hans', pt: 'pt-BR' };
+        var RTL = { ar: true, ur: true };
+        var langs =
+          navigator.languages && navigator.languages.length
+            ? navigator.languages
+            : [navigator.language || 'en'];
+        for (var i = 0; i < langs.length; i++) {
+          var base = String(langs[i]).toLowerCase().split('-')[0];
+          if (base === 'en') return;
+          var key = ALIAS[base] || base;
+          if (TEXT[key]) {
+            var el = document.getElementById('local');
+            el.textContent = TEXT[key];
+            el.lang = key;
+            el.dir = RTL[key] ? 'rtl' : 'ltr';
+            el.hidden = false;
+            return;
+          }
+        }
+      })();
+    </script>
   </body>
 </html>
