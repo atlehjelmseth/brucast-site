@@ -32,7 +32,7 @@
   var screen = document.getElementById('bru-screen');
   var title = document.getElementById('bru-title');
   var subtitle = document.getElementById('bru-subtitle');
-  var chime = new Audio('chime.mp3');
+  var chime = null;
 
   var lang = pickLanguage();
   var playing = false;
@@ -45,17 +45,35 @@
     screen.classList.toggle('visible', !playing);
   }
 
+  // A Chromecast plays one media element at a time. The chime must exist only while it sounds:
+  // an idle <audio> can keep the sound output, and then videos play without sound.
+  function releaseChime() {
+    if (!chime) return;
+    chime.pause();
+    chime.removeAttribute('src');
+    chime.load();
+    chime = null;
+  }
+
+  function playChime() {
+    releaseChime();
+    if (playing) return;
+    chime = new Audio('chime.mp3');
+    chime.addEventListener('ended', releaseChime);
+    chime.play().catch(function () {
+      /* Autoplay can be refused; the screen alone still identifies the TV. */
+    });
+  }
+
   function showIdentify(name) {
     title.textContent = STRINGS[lang].identifyTitle;
     subtitle.textContent = name ? String(name) : '';
     screen.classList.add('visible');
-    chime.currentTime = 0;
-    chime.play().catch(function () {
-      /* Autoplay can be refused; the screen alone still identifies the TV. */
-    });
+    playChime();
     clearTimeout(identifyTimer);
     identifyTimer = setTimeout(function () {
       identifyTimer = null;
+      releaseChime();
       showReady();
     }, IDENTIFY_MS);
   }
@@ -73,6 +91,10 @@
     context.setLoggerLevel(cast.framework.LoggerLevel.DEBUG);
   }
 
+  player.setMessageInterceptor(cast.framework.messages.MessageType.LOAD, function (request) {
+    releaseChime();
+    return request;
+  });
   player.addEventListener(Events.PLAYER_LOAD_COMPLETE, function () {
     setPlaying(true);
   });
