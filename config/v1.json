@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "updated": "2026-12-11T00:00:00Z",
+  "flags": {
+    "driver.cast": true,
+    "driver.dlna": true,
+    "driver.airplay": true,
+    "subtitles": true,
+    "hlsRelay": true,
+    "mirroring": true
+  },
+  "flagRules": [],
+  "quirks": [
+    {
+      "id": "samsung-tv",
+      "note": "Measured on The Frame 75 (2022/23, Tizen 6.5): Allow prompt on first connect, 16-18 s start from a black screen, UPnP 701 for seconds after Pause, end reported ~9 s late, HLS over DLNA unreliable.",
+      "match": { "manufacturer": "^samsung" },
+      "quirks": {
+        "allowPrompt": true,
+        "lateEndSec": 9,
+        "dlna": { "startWaitMs": 25000, "busyRetryMs": 8000 },
+        "dlnaSubtitles": "samsung-caption-info",
+        "hlsOverDlna": "relay"
+      }
+    }
+  ]
+}
