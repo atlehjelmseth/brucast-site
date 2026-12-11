@@ -10,6 +10,8 @@
 
   var NAMESPACE = 'urn:x-cast:app.brucast.bru';
   var IDENTIFY_MS = 8000;
+  /** Length of the intro in receiver.css. */
+  var INTRO_MS = 2600;
 
   var STRINGS = {
     nb: {
@@ -37,6 +39,18 @@
   var lang = pickLanguage();
   var playing = false;
   var identifyTimer = null;
+
+  // A timer, not animation events: whatever happens to the animation, videos must start.
+  var intro = new Promise(function (resolve) {
+    var left = INTRO_MS - (Date.now() - (window.bruIntroStart || Date.now()));
+    setTimeout(
+      function () {
+        screen.classList.remove('intro');
+        resolve();
+      },
+      Math.max(0, left),
+    );
+  });
 
   function showReady() {
     var s = STRINGS[lang];
@@ -66,6 +80,7 @@
   }
 
   function showIdentify(name) {
+    screen.classList.remove('loading');
     title.textContent = STRINGS[lang].identifyTitle;
     subtitle.textContent = name ? String(name) : '';
     screen.classList.add('visible');
@@ -80,6 +95,7 @@
 
   function setPlaying(value) {
     playing = value;
+    screen.classList.remove('loading');
     if (!identifyTimer) showReady();
   }
 
@@ -93,7 +109,11 @@
 
   player.setMessageInterceptor(cast.framework.messages.MessageType.LOAD, function (request) {
     releaseChime();
-    return request;
+    if (!playing) screen.classList.add('loading');
+    // Only the first video can come during the intro; it waits for the rest of it.
+    return intro.then(function () {
+      return request;
+    });
   });
   player.addEventListener(Events.PLAYER_LOAD_COMPLETE, function () {
     setPlaying(true);
