@@ -118,7 +118,9 @@
   player.addEventListener(Events.PLAYER_LOAD_COMPLETE, function () {
     setPlaying(true);
   });
-  player.addEventListener(Events.MEDIA_FINISHED, function () {
+  player.addEventListener(Events.MEDIA_FINISHED, function (event) {
+    // Only making room for the next one (a slideshow): keep the screen as it is.
+    if (event.endedReason === cast.framework.events.EndedReason.INTERRUPTED) return;
     setPlaying(false);
   });
   player.addEventListener(Events.ERROR, function () {
