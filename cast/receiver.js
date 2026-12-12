@@ -3,6 +3,9 @@
  * The sender talks to it on NAMESPACE with JSON messages:
  *   { type: 'hello', lang: 'nb' | 'en' }                 -> "bru er koblet til" screen
  *   { type: 'identify', lang: 'nb' | 'en', name: 'Stua' } -> "Dette er bru – Stua" + chime, 8 s
+ *   { type: 'mirror', lang, url }  -> the phone's screen, a live MPEG-TS played with mpegts.js
+ *   { type: 'mirror-stop' }        -> back to bru's own screen
+ * and it answers mirror messages with { type: 'mirror-status', state, error? } (ADR 0025).
  * Normal media (LOAD/PLAY/SEEK …) uses the standard media namespace and cast-media-player.
  */
 (function () {
@@ -39,6 +42,7 @@
   var lang = pickLanguage();
   var playing = false;
   var identifyTimer = null;
+  var mirror = null; // { player, video, url, stalled }
 
   // A timer, not animation events: whatever happens to the animation, videos must start.
   var intro = new Promise(function (resolve) {
@@ -109,6 +113,7 @@
 
   player.setMessageInterceptor(cast.framework.messages.MessageType.LOAD, function (request) {
     releaseChime();
+    stopMirror(true);
     if (!playing) screen.classList.add('loading');
     // Only the first video can come during the intro; it waits for the rest of it.
     return intro.then(function () {
@@ -127,15 +132,137 @@
     setPlaying(false);
   });
 
+  // --- The phone's screen (ADR 0025) ---------------------------------------------------
+  // Not through the media player: CAF cannot play an endless MPEG-TS. mpegts.js feeds it to a
+  // <video> of our own, close to live.
+
+  /** Without new pictures for this long, the phone has stopped sending. */
+  var MIRROR_STALL_MS = 15000;
+
+  function mirrorStatus(state, error) {
+    var msg = { type: 'mirror-status', state: state };
+    if (error) msg.error = String(error);
+    try {
+      context.sendCustomMessage(NAMESPACE, undefined, msg);
+    } catch (e) {
+      /* Nobody to tell. */
+    }
+  }
+
+  function stopMirror(say) {
+    if (!mirror) return;
+    var m = mirror;
+    mirror = null;
+    clearInterval(m.watch);
+    try {
+      m.player.pause();
+      m.player.unload();
+      m.player.detachMediaElement();
+      m.player.destroy();
+    } catch (e) {
+      /* Already gone. */
+    }
+    m.video.remove();
+    setPlaying(false);
+    if (say) mirrorStatus('stopped');
+  }
+
+  function startMirror(url) {
+    stopMirror(false);
+    releaseChime();
+    if (!window.mpegts || !mpegts.getFeatureList().mseLivePlayback) {
+      mirrorStatus('failed', 'no-mse');
+      return;
+    }
+    // One media element at a time on a Chromecast: end whatever the media player shows.
+    if (player.getPlayerState() !== cast.framework.messages.PlayerState.IDLE) player.stop();
+    screen.classList.add('loading');
+    var video = document.createElement('video');
+    video.className = 'mirror';
+    video.autoplay = true;
+    video.muted = false;
+    document.body.appendChild(video);
+    var p = mpegts.createPlayer(
+      { type: 'mpegts', isLive: true, url: url, hasAudio: true, hasVideo: true },
+      {
+        enableStashBuffer: false,
+        liveBufferLatencyChasing: true,
+        liveBufferLatencyMaxLatency: 3,
+        liveBufferLatencyMinRemain: 0.8,
+        lazyLoad: false,
+        autoCleanupSourceBuffer: true,
+      },
+    );
+    var m = { player: p, video: video, url: url, lastTime: 0, lastMove: Date.now(), shown: false };
+    mirror = m;
+    p.on(mpegts.Events.ERROR, function (type, detail, info) {
+      if (mirror !== m) return;
+      var why = type + '/' + detail + (info && info.msg ? ': ' + info.msg : '');
+      stopMirror(false);
+      mirrorStatus('failed', why);
+    });
+    // The phone ended it (the user stopped, or iOS did).
+    p.on(mpegts.Events.LOADING_COMPLETE, function () {
+      if (mirror === m) stopMirror(true);
+    });
+    p.attachMediaElement(video);
+    p.load();
+    mirrorStatus('loading');
+    var started = p.play();
+    if (started && started.catch) {
+      started.catch(function (e) {
+        if (mirror === m) mirrorStatus('failed', 'play: ' + (e && e.name));
+      });
+    }
+    m.watch = setInterval(function () {
+      if (mirror !== m) return;
+      if (video.currentTime > m.lastTime) {
+        m.lastTime = video.currentTime;
+        m.lastMove = Date.now();
+        if (!m.shown) {
+          m.shown = true;
+          setPlaying(true);
+          mirrorStatus('playing');
+        }
+      } else if (Date.now() - m.lastMove > MIRROR_STALL_MS) {
+        stopMirror(false);
+        mirrorStatus('failed', 'stalled');
+      }
+    }, 1000);
+  }
+
   context.addCustomMessageListener(NAMESPACE, function (event) {
     var msg = event.data || {};
     if (msg.lang) lang = pickLanguage(msg.lang);
     if (msg.type === 'identify') showIdentify(msg.name);
     else if (msg.type === 'hello') showReady();
+    else if (msg.type === 'mirror' && msg.url) startMirror(String(msg.url));
+    else if (msg.type === 'mirror-stop') stopMirror(true);
   });
+
+  // Nobody is connected any more (the phone app was closed), and nothing plays by itself: give
+  // the TV its own screen back instead of a frozen picture.
+  var ALONE_MS = 2 * 60 * 1000;
+  var aloneSince = 0;
+  setInterval(function () {
+    var state = player.getPlayerState();
+    // The phone's screen goes on while bru waits in the background, without a sender.
+    if (
+      mirror ||
+      context.getSenders().length > 0 ||
+      state === cast.framework.messages.PlayerState.PLAYING
+    ) {
+      aloneSince = 0;
+      return;
+    }
+    if (!aloneSince) aloneSince = Date.now();
+    else if (Date.now() - aloneSince >= ALONE_MS) context.stop();
+  }, 15000);
 
   showReady();
   context.start({
+    // CAF sees no media while the screen is shown, and would close itself; ours does instead.
+    disableIdleTimeout: true,
     customNamespaces: (function () {
       var ns = {};
       ns[NAMESPACE] = cast.framework.system.MessageType.JSON;
